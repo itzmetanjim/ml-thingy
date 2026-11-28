@@ -4,11 +4,17 @@ import numpy as np
 from sklearn.model_selection import StratifiedKFold
 from catboost import CatBoostRegressor, Pool, cv
 import sys
+import json
 from sklearn.metrics import mean_squared_error as MSE
 seed=42
 order_categorical_cols=False
-params={'iterations': 1000, 'depth': 6, 'learning_rate': 0.04, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
-        "early_stopping_rounds":50}
+oof=False
+final=True
+params={'iterations': 2000, 'depth': 6, 'learning_rate': 0.03, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
+        "early_stopping_rounds":50, "l2_leaf_reg": 3
+        }
+final_params={'iterations': 885, 'depth': 6, 'learning_rate': 0.03, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
+              "l2_leaf_reg": 3}
 
 data_path = Path(__file__).resolve().parent / "train.csv"
 df = pd.read_csv(data_path)
@@ -38,19 +44,29 @@ if order_categorical_cols:
 X[cat_cols]=X[cat_cols].fillna("__missing__")
 pool=Pool(X,ylog,cat_features=cat_cols)
 # custom_folds = ((tr, va) for tr, va in skf.split(X, strat))
-oof = np.zeros(len(X))
-models=[]
-for fold, (trainI,testI) in enumerate(skf.split(X,strat)):
-    train_pool=Pool(X.iloc[trainI], ylog[trainI], cat_features=cat_cols)
-    test_pool=Pool(X.iloc[testI], ylog[testI], cat_features=cat_cols)
-    model=CatBoostRegressor(**params)
-    model.fit(train_pool,eval_set=test_pool,use_best_model=True)
-    oof[testI]=model.predict(test_pool)
-    models.append(model)
-oof_rmsle=np.sqrt(MSE(ylog,oof))
-print(f"{oof_rmsle=}")
-np.savetxt("oof_preds.csv", oof, delimiter=",")
+if oof:
+    oof = np.zeros(len(X))
+    models=[]
+    for fold, (trainI,testI) in enumerate(skf.split(X,strat)):
+        train_pool=Pool(X.iloc[trainI], ylog[trainI], cat_features=cat_cols)
+        test_pool=Pool(X.iloc[testI], ylog[testI], cat_features=cat_cols)
+        model=CatBoostRegressor(**params)
+        model.fit(train_pool,eval_set=test_pool,use_best_model=True)
+        oof[testI]=model.predict(test_pool)
+        models.append(model)
+    oof_rmsle=np.sqrt(MSE(ylog,oof))
+    print(f"{oof_rmsle=}")
+    np.savetxt("oof_preds.csv", oof, delimiter=",")
 # cv_res=cv(pool,params,folds=custom_folds,as_pandas=True)
 # cv_res.to_csv("temp2.csv")
 
-
+#time for training it
+if final:
+    model=CatBoostRegressor(**final_params)
+    print("fitting model...")
+    model.fit(pool)
+    print("saving...")
+    model.save_model("model.cbm")
+    with open("metadata.json","w") as f:
+        json.dump({"params":final_params,"cat_features":cat_cols},f)
+    print("done!")
