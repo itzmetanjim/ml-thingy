@@ -1,0 +1,6 @@
+scikit-learn
+numpy
+pandas
+jupyter-client
+ipykernel
+catboost
