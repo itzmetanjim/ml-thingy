@@ -2,3 +2,6 @@
 catboost_info/*
 .DS_Store
 ._.DS_Store
+test.csv
+predictions.csv
+test2.csv

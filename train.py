@@ -68,5 +68,5 @@ if final:
     print("saving...")
     model.save_model("model.cbm")
     with open("metadata.json","w") as f:
-        json.dump({"params":final_params,"cat_features":cat_cols},f)
+        json.dump({"params":final_params,"cat_features":cat_cols,"features":list(X.columns)},f)
     print("done!")
