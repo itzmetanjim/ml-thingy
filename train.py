@@ -3,13 +3,15 @@ import pandas as pd
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
 from catboost import CatBoostRegressor, Pool, cv
-import sys
+from xgboost  import XGBRegressor
+from lightgbm import LGBMRegressor
+import math
 import json
 from sklearn.metrics import mean_squared_error as MSE
 seed=42
 order_categorical_cols=False
-oof=False
-final=True
+oof=True
+final=False
 params={'iterations': 2000, 'depth': 6, 'learning_rate': 0.03, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
         "early_stopping_rounds":50, "l2_leaf_reg": 3
         }
@@ -34,14 +36,19 @@ for fold,(trainI,testI) in enumerate(skf.split(X,strat),start=1):
 cat_cols=X.select_dtypes(include=["object", "category", "str"]).columns.tolist()
 cat_idxs=[X.columns.get_loc(column) for column in cat_cols]
 # print(f"{cat_cols=}")
-oc_cols={"commit_cadence":["sporadic","daily","frequent"],
-         "author_account_age_years":["<1","1-2","3-5","6+"],
-         "author_prior_projects":["0","1-2","3-5","6+"]}
+oc_cols={"commit_cadence":["__missing__","sporadic","daily","frequent"],
+         "author_account_age_years":["__missing__","<1","1-2","3-5","6+"],
+         "author_prior_projects":["__missing__","0","1-2","3-5","6+"]}
 if order_categorical_cols:
     for i,e in oc_cols.items():
         vals=list(range(len(e)))
         X[i+"_ord"]=X[i].map(dict(zip(e,vals)))
-X[cat_cols]=X[cat_cols].fillna("__missing__")
+X[cat_cols]=X[cat_cols].fillna("__missing__").astype(str)
+levels={col: sorted(set(X[col])|set(["__missing__"])) for col in cat_cols}
+levels.update(oc_cols)
+assert float("nan") not in [ i for j in list(levels.values()) for i in j ]
+assert np.nan not in [ i for j in list(levels.values()) for i in j ]
+assert False not in [ "__missing__" in i for i in list(levels.values()) ]
 pool=Pool(X,ylog,cat_features=cat_cols)
 # custom_folds = ((tr, va) for tr, va in skf.split(X, strat))
 if oof:
