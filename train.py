@@ -12,8 +12,8 @@ seed=42
 order_categorical_cols=False
 oof=True
 final=True
-weights={"cat":0.35,"lgb":0.30,"xgb":0.35}
-final_iters={"cat":884,"lgb":231,"xgb":233}
+weights={"cat":0.20,"lgb":0.40,"xgb":0.40}
+final_iters={"cat":884,"lgb":362,"xgb":381}
 params={'iterations': 2000, 'depth': 6, 'learning_rate': 0.03, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
         "early_stopping_rounds":50, "l2_leaf_reg": 3, "random_seed": seed
         }
@@ -21,14 +21,16 @@ final_params={'iterations': 884, 'depth': 6, 'learning_rate': 0.03, 'loss_functi
               "l2_leaf_reg": 3, "random_seed": seed}
 
 def make_lgb(n):
-    return LGBMRegressor(n_estimators=n, learning_rate=0.03, num_leaves=31,
-                         min_child_samples=20, subsample=0.9, subsample_freq=1,
-                         colsample_bytree=0.9, reg_lambda=1.0,
+    return LGBMRegressor(n_estimators=n, learning_rate=0.02, num_leaves=127,
+                         min_child_samples=20, subsample=0.7, subsample_freq=1,
+                         colsample_bytree=0.9, reg_lambda=10.0, reg_alpha=0.1,
+                         max_bin=255, min_split_gain=0.01,
                          random_state=seed, verbose=-1)
 
 def make_xgb(n):
-    return XGBRegressor(n_estimators=n, learning_rate=0.03, max_depth=6,
-                        subsample=0.9, colsample_bytree=0.9, reg_lambda=1.0,
+    return XGBRegressor(n_estimators=n, learning_rate=0.02, max_depth=8,
+                        min_child_weight=3, subsample=0.7, colsample_bytree=0.5,
+                        reg_lambda=0.1, reg_alpha=0.1,
                         tree_method="hist", enable_categorical=True,
                         random_state=seed, verbosity=0)
 
@@ -39,6 +41,23 @@ df = pd.read_csv(data_path)
 #print("df columns:\n",df.columns)
 #print("df describe:\n",df.describe())
 X=df.drop(columns=["hours_spent","hours_bucket","log_hours","project_id"])
+
+def ratio(a,b):
+    return (a/b).replace([np.inf,-np.inf],np.nan)
+
+# derived features (computed before cat_cols is detected, all numeric)
+X["n_missing"]=X.isna().sum(axis=1)
+X["no_readme"]=(X["readme_word_count"]==0).astype(int)
+X["commits_per_active_day"]=ratio(X["num_commits"],X["active_commit_days"].clip(lower=1))
+X["added_per_active_day"]=ratio(X["lines_added_total"],X["active_commit_days"].clip(lower=1))
+X["added_per_commit"]=ratio(X["lines_added_total"],X["num_commits"].clip(lower=1))
+X["span_per_active"]=ratio(X["project_span_days"],X["active_commit_days"].clip(lower=1))
+X["loc_per_dir"]=ratio(X["lines_of_code"],X["num_directories"].clip(lower=1))
+X["readme_per_kloc"]=ratio(X["readme_word_count"],(X["lines_of_code"]/1000).clip(lower=1))
+X["tests_per_kloc"]=ratio(X["num_test_files"],(X["lines_of_code"]/1000).clip(lower=1))
+X["asset_per_file"]=ratio(X["asset_size_mb"],X["num_source_files"].clip(lower=1))
+X["deps_per_file"]=ratio(X["num_dependencies"],X["num_source_files"].clip(lower=1))
+X["biggest_commit_share"]=ratio(X["max_lines_in_one_commit"],X["lines_added_total"].clip(lower=1))
 y=df["hours_spent"]
 ylog=np.log1p(y)
 strat=df["hours_bucket"]
