@@ -6,7 +6,7 @@ uh this is my submission for week one of [haggle](https://haggle.hackclub.com/).
 
 ## how it works
 
-- its a blend of tuned catboost+lightgbm+xgboost models
+- its a blend of tuned catboost+lightgbm+xgboost+tabdpt models. gh doesnt allow files >100MB so it splits the tabdpt model.
 - i added some derived columns
   - `n_missing, no_readme`: exactly what they sound like
   - `commits_per_active_day`, (lines) `added_per_active_day`, (lines) `added_per_commit`. for all `/.*_per_.*/` features the denominator is clamped at a min of 1.

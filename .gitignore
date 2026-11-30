@@ -5,4 +5,5 @@ catboost_info/*
 test.csv
 predictions.csv
 test2.csv
+tabdpt.safetensors
 __pycache__/*

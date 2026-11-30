@@ -14,6 +14,10 @@ oof=True
 final=True
 weights={"cat":0.20,"lgb":0.40,"xgb":0.40}
 final_iters={"cat":884,"lgb":362,"xgb":381}
+# TabDPT is a pretrained foundation model: nothing to train or save here.
+# These only record how predict.py should blend it in.
+tabdpt_weight=0.40
+tabdpt_members=16
 params={'iterations': 2000, 'depth': 6, 'learning_rate': 0.03, 'loss_function': 'RMSE','eval_metric': 'RMSE', 'verbose': 100,
         "early_stopping_rounds":50, "l2_leaf_reg": 3, "random_seed": seed
         }
@@ -140,5 +144,6 @@ if final:
     with open("metadata.json","w") as f:
         json.dump({"params":final_params,"cat_features":cat_cols,"features":list(X.columns),
                    "cat_levels":levels,"weights":weights,"final_iters":final_iters,
+                   "tabdpt_weight":tabdpt_weight,"tabdpt_members":tabdpt_members,
                    "clip":[0.0,140.7],"target_transform":"log1p","seed":seed},f)
     print("done!")
