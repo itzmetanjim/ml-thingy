@@ -27,8 +27,8 @@ TABDPT_WEIGHT: float=md.get("tabdpt_weight",0.0)
 TABDPT_MEMBERS: int=md.get("tabdpt_members",16)
 #share of the TabDPT part that goes to the one-hot variant (rest: engineered variant)
 TABDPT_ONEHOT_SHARE: float=md.get("tabdpt_onehot_share",0.0)
-SHIFT:float=-0.1
-SCALE:float=0.9
+SHIFT:float=-0.05
+SCALE:float=0.95
 
 FE_COLS=[
     "n_missing","no_readme",
