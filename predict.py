@@ -25,6 +25,8 @@ weights: dict[str,float]=md["weights"]
 clip_min,clip_max=md["clip"]
 TABDPT_WEIGHT: float=md.get("tabdpt_weight",0.0)
 TABDPT_MEMBERS: int=md.get("tabdpt_members",16)
+#share of the TabDPT part that goes to the one-hot variant (rest: engineered variant)
+TABDPT_ONEHOT_SHARE: float=md.get("tabdpt_onehot_share",0.0)
 SHIFT:float=-0.1
 SCALE:float=0.9
 
@@ -41,7 +43,6 @@ def ratio(a,b):
 
 
 def add_features(X):
-    """Must mirror the derived-feature block in train.py exactly."""
     X=X.copy()
     X["n_missing"]=X.isna().sum(axis=1)
     X["no_readme"]=(X["readme_word_count"] == 0).astype(int)
@@ -59,10 +60,8 @@ def add_features(X):
 
 
 def tabdpt_log_predict(test_df):
-    """TabDPT is a pretrained tabular foundation model: it does in-context
-    inference,so it reads train.csv for its context. No weights are fitted.
-    Feature pipeline mirrors the published TabDPT config in tabdpt_meta.json."""
     import torch
+    from sklearn.preprocessing import OneHotEncoder
     from tabdpt import TabDPTRegressor
 
     with open(BASE/"tabdpt_meta.json") as f:
@@ -110,10 +109,25 @@ def tabdpt_log_predict(test_df):
         a[logs]=np.log1p(a[logs])
         return a.values
 
+    def onehot_matrices(f_train,f_test):
+        cols=tmeta["onehot_cols"]
+        logs=[c for c in cols if c in tmeta["log_cols"]]
+        n_train=f_train[cols].copy()
+        n_test=f_test[cols].copy()
+        n_train[logs]=np.log1p(n_train[logs].clip(lower=0))
+        n_test[logs]=np.log1p(n_test[logs].clip(lower=0))
+        enc=OneHotEncoder(handle_unknown="ignore",min_frequency=20,sparse_output=False)
+        oh_train=np.asarray(enc.fit_transform(f_train[tcats]))
+        oh_test=np.asarray(enc.transform(f_test[tcats]))
+        return (np.column_stack([n_train.values,oh_train]),
+                np.column_stack([n_test.values,oh_test]))
+
     train=pd.read_csv(BASE/"train.csv")
     y=np.log1p(train["hours_spent"].to_numpy())
-    a_train=to_matrix(build(train))
-    a_test=to_matrix(build(test_df))
+    f_train=build(train)
+    f_test=build(test_df)
+    a_train=to_matrix(f_train)
+    a_test=to_matrix(f_test)
 
     parts=sorted(glob.glob(str(BASE/"models"/"tabdpt"/"*.part*")))
     weight_path=BASE/"tabdpt.safetensors"
@@ -122,10 +136,20 @@ def tabdpt_log_predict(test_df):
             f.write(Path(part).read_bytes())
 
     torch.set_num_threads(1 if sys.platform=="darwin" else min(4,os.cpu_count() or 4)) #pyright:ignore
-    model=TabDPTRegressor(device="cpu",compile=False,verbose=False,
-                            model_weight_path=str(weight_path),missing_indicators=True)
-    model.fit(a_train,y)
-    return model.predict(a_test,n_ensembles=TABDPT_MEMBERS,seed=0)
+    def run(x_train,x_test):
+        model=TabDPTRegressor(device="cpu",compile=False,verbose=False,
+                                model_weight_path=str(weight_path),missing_indicators=True)
+        model.fit(x_train,y)
+        return model.predict(x_test,n_ensembles=TABDPT_MEMBERS,seed=0)
+
+    pred=run(a_train,a_test)
+    if TABDPT_ONEHOT_SHARE>0:
+        try:
+            pred_onehot=run(*onehot_matrices(f_train,f_test))
+            pred=(1.0-TABDPT_ONEHOT_SHARE)*pred+TABDPT_ONEHOT_SHARE*pred_onehot
+        except Exception as exc: #fall back to the engineered variant alone
+            print(f"WARNING: TabDPT one-hot variant failed ({type(exc).__name__}: {exc})")
+    return pred
 
 
 test=pd.read_csv(BASE/"test.csv")
@@ -145,9 +169,11 @@ X_str=X.copy()
 for col in cat_features:
     X_str[col]=X_str[col].astype(str)
 
-cat_model=CatBoostRegressor()
-cat_model.load_model(BASE/"model_cat.cbm")
-pred_cat=cat_model.predict(Pool(X_str,cat_features=cat_features))
+pred_cat=np.zeros(len(X))
+if weights["cat"]>0:
+    cat_model=CatBoostRegressor()
+    cat_model.load_model(BASE/"model_cat.cbm")
+    pred_cat=cat_model.predict(Pool(X_str,cat_features=cat_features))
 
 lgb_model=lgb.Booster(model_file=str(BASE/"model_lgb.txt"))
 pred_lgb=np.asarray(lgb_model.predict(X))
