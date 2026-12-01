@@ -2,6 +2,7 @@ from pathlib import Path
 import glob
 import json
 import os
+import sys
 import warnings
 
 import numpy as np
@@ -24,6 +25,8 @@ weights: dict[str,float]=md["weights"]
 clip_min,clip_max=md["clip"]
 TABDPT_WEIGHT: float=md.get("tabdpt_weight",0.0)
 TABDPT_MEMBERS: int=md.get("tabdpt_members",16)
+SHIFT:float=-0.1
+SCALE:float=0.9
 
 FE_COLS=[
     "n_missing","no_readme",
@@ -118,7 +121,7 @@ def tabdpt_log_predict(test_df):
         for part in parts:
             f.write(Path(part).read_bytes())
 
-    torch.set_num_threads(min(4,os.cpu_count() or 4))
+    torch.set_num_threads(1 if sys.platform=="darwin" else min(4,os.cpu_count() or 4)) #pyright:ignore
     model=TabDPTRegressor(device="cpu",compile=False,verbose=False,
                             model_weight_path=str(weight_path),missing_indicators=True)
     model.fit(a_train,y)
@@ -161,7 +164,8 @@ if TABDPT_WEIGHT>0:
         blended=(1.0-TABDPT_WEIGHT)*blended+TABDPT_WEIGHT*pred_tabdpt
     except Exception as exc: #keep a working submission if TabDPT is unavailable
         print(f"WARNING: TabDPT failed ({type(exc).__name__}: {exc}); using GBM blend only")
-
+blended+=SHIFT
+blended=blended.mean()+SCALE*(blended-blended.mean())
 hours=np.clip(np.expm1(blended),clip_min,clip_max)
 
 assert len(hours)==len(test)
